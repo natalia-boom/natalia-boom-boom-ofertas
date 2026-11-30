@@ -4222,13 +4222,24 @@ def _oferta_ia(messages: list, fotos: list, ref: str, firmante: dict = None, for
 
     client = _anthropic_client()
     api_messages = _trim_api_messages([{"role": m.role, "content": m.content} for m in messages])
+    # claude-sonnet-4-5 fue RETIRADO por Anthropic el 2026-11-30 (error 404 al generar).
+    # Sucesor: claude-sonnet-5-5. Mismo prompt, sin cambios. Se apaga el razonamiento
+    # ("between_tools") para que responda como el modelo anterior: directo, sin gastar
+    # los 16.000 tokens de salida pensando.
     message = client.messages.create(
-        model="claude-sonnet-4-5",
+        model="claude-sonnet-5-5",
         max_tokens=16000,
         system=sys,
         messages=api_messages,
+        thinking={"type": "between_tools"},
     )
-    raw = message.content[0].text
+    # En los modelos nuevos la respuesta puede traer bloques que no son texto:
+    # se toma solo el texto.
+    raw = "".join(getattr(b, "text", "") or "" for b in message.content
+                  if getattr(b, "type", "") == "text")
+    if getattr(message, "stop_reason", None) == "refusal" and not raw.strip():
+        raw = ("No pude generar esta oferta en este intento. Por favor vuelve a enviar el mensaje "
+               "o reformula la solicitud.")
     _truncado = (getattr(message, "stop_reason", None) == "max_tokens")
 
     def _between(t, a, b):
