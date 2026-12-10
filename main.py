@@ -2122,6 +2122,24 @@ def _ensure_db():
         cur.execute("UPDATE osi SET estado='En ejecución' WHERE estado IN ('EN EJECUCIÓN','EN EJECUCION')")
         cur.execute("UPDATE osi SET estado='Ejecutado'    WHERE estado IN ('COMPLETADO','EJECUTADO')")
         cur.execute("UPDATE osi SET estado='Cancelado'    WHERE estado IN ('CANCELADO','CANCELADA')")
+        # Integración con el Panel de Operación (2026-12-10): la OSI que llega del
+        # Panel se casa por su id de servicio; la bandeja de salida guarda los avisos.
+        cur.execute("ALTER TABLE osi ADD COLUMN IF NOT EXISTS panel_servicio_id text")
+        cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS osi_panel_servicio_uq ON osi (panel_servicio_id) WHERE panel_servicio_id IS NOT NULL")
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS panel_envios (
+                id           bigserial primary key,
+                oferta_num   text,
+                accion       text,
+                payload      jsonb,
+                intentos     int default 0,
+                ultimo_error text,
+                proximo      timestamptz,
+                creado       timestamptz default now(),
+                enviado      timestamptz
+            )
+        """)
+        cur.execute("CREATE INDEX IF NOT EXISTS panel_envios_pend ON panel_envios (id) WHERE enviado IS NULL")
 
         # Catálogo Líder ↔ Cliente (Operaciones): qué líder atiende a qué cliente.
         # Se usa para autosugerir el líder al crear la OSI. En cada arranque se
@@ -2996,6 +3014,8 @@ def _al_aceptar_oferta(oferta_id: int):
         with get_conn() as connA:
             curA = connA.cursor()
             curA.execute("UPDATE ofertas SET aceptada_fecha = now() WHERE id = %s", (oferta_id,))
+            # Va al tablero "Salidas – Por ejecutar" del Panel de Operación.
+            _panel_encolar(curA, oferta_id, "aceptada")
             curA.execute("SELECT * FROM ofertas WHERE id = %s", (oferta_id,))
             row = fetchone(curA) or {}
     except Exception as _e:
@@ -3477,6 +3497,10 @@ async def auth_middleware(request: Request, call_next):
     # que va dentro del PDF de la cotización (igual que el Anexo Legal), sin login.
     # Acepta por id (/api/ofertas/123/...) o por N° de oferta (/api/ofertas/by-num/261209/...).
     if request.method == "GET" and re.match(r"^/api/ofertas/(\d+|by-num/[^/]+)/packing-list$", path):
+        return await call_next(request)
+    # Avisos del Panel de Operación: no traen sesión; el endpoint exige la clave
+    # compartida INTEGRACION_CLAVE (ver integracion_panel).
+    if request.method == "POST" and path == "/api/integracion/panel":
         return await call_next(request)
 
     token = request.cookies.get("boom_session")
@@ -6352,8 +6376,11 @@ def update_oferta(oferta_id: int, oferta: OfertaUpdate, request: Request):
                           AND COALESCE(conductor,'')=''
                           AND COALESCE(placa,'')=''
                           AND fecha_despacho IS NULL
+                          AND panel_servicio_id IS NULL
                     """, (oferta_id,))
                     n_osi = cur3.rowcount
+                    # El Panel de Operación la saca de "Salidas" (si no ha iniciado).
+                    _panel_encolar(cur3, oferta_id, "anulada")
                     print(f"[OSI] Limpieza por des-aceptar oferta {oferta_id}: "
                           f"{n_notif} notif, {n_osi} OSI borradas")
             except Exception as clean_exc:
@@ -6403,6 +6430,9 @@ def anular_oferta(oferta_id: int, body: AnularBody, request: Request):
                  RETURNING *
             """, (motivo, usuario, oferta_id))
             row = fetchone(cur)
+            # Si ya estaba aceptada, el Panel de Operación la saca de "Salidas".
+            if (row.get("respuesta") or "").upper() == "ACEPTADA":
+                _panel_encolar(cur, oferta_id, "anulada")
             # Traza en el historial de la oferta
             try:
                 cur.execute("""
@@ -8393,6 +8423,222 @@ def _sync_oferta_desde_osi(cur, oferta_id):
     else:
         nuevo = "Por ejecutar"
     cur.execute("UPDATE ofertas SET seguimiento=%s WHERE id=%s", (nuevo, oferta_id))
+
+
+# ══ Integración con el PANEL DE OPERACIÓN (tracking/despacho, Cloudflare) ═══════
+# Acordado con Natalia (2026-12-10):
+#   · Toda oferta que PASA a ACEPTADA se envía al Panel → aparece en su tablero
+#     "Salidas – Por ejecutar" (estilo aeropuerto). Los contratos recurrentes no
+#     son ofertas, así que no viajan.
+#   · Tracking (Yilliam) escribe la OSI en el Panel y despacha. El Panel nos avisa
+#     (OSI, en_ejecucion, ejecutado, cancelado) y aquí se guarda como una OSI más
+#     de la tabla `osi`, que ya mueve sola el seguimiento de la oferta
+#     (_sync_oferta_desde_osi). Comercial ya no cambia esos estados a mano.
+# Configuración (variables de Railway; sin ellas la integración queda apagada):
+#   PANEL_URL          p. ej. https://panel-rastreo.xxx.workers.dev
+#   INTEGRACION_CLAVE  secreto compartido con el Panel (≥ 24 caracteres)
+# Los envíos van por una "bandeja de salida" (panel_envios): si el Panel no
+# responde, se reintenta solo cada minuto; nada se pierde.
+_PANEL_ESTADOS = {
+    "por_ejecutar": "Por ejecutar",
+    "en_ejecucion": "En ejecución",
+    "ejecutado":    "Ejecutado",
+    "cancelado":    "Cancelado",
+}
+
+
+def _panel_clave():
+    c = (os.environ.get("INTEGRACION_CLAVE") or "").strip()
+    return c if len(c) >= 24 else ""
+
+
+def _panel_encolar(cur, oferta_id, accion="aceptada"):
+    """Deja en la bandeja de salida el aviso de una oferta para el Panel.
+    Se llama dentro de la misma transacción del cambio. Nunca lanza error."""
+    try:
+        cur.execute("SELECT * FROM ofertas WHERE id=%s", (oferta_id,))
+        row = fetchone(cur)
+        if not row or not row.get("num") or row.get("es_prueba"):
+            return
+        pdf = row.get("pdf_data")
+        if isinstance(pdf, str):
+            try: pdf = json.loads(pdf)
+            except Exception: pdf = {}
+        pdf = pdf or {}
+        origen, destino = _origen_destino(row, pdf)
+        num = str(row.get("num") or "")
+        num_fmt = num[:2] + "-" + num[2:] if len(num) > 2 and "-" not in num else num
+        fa = row.get("aceptada_fecha")
+        payload = {
+            "oferta": num_fmt,
+            "accion": accion,
+            "cliente": row.get("cliente") or "",
+            "descripcion": (pdf.get("descripcion") or row.get("general") or "").strip(),
+            # En la oferta la carga va dentro de la descripción; el equipo ofertado
+            # sale de las líneas de equipos del generador (si las hay).
+            "carga": (pdf.get("carga") or "").strip(),
+            "equipos": "; ".join(
+                (str(e.get("equipo") or "").strip() + (" " + str(e.get("config") or "").strip() if e.get("config") else "")
+                 + (f" x{e.get('cant')}" if e.get("cant") and str(e.get("cant")) != "1" else ""))
+                for e in (pdf.get("equipos") if isinstance(pdf.get("equipos"), list) else [])
+                if isinstance(e, dict) and str(e.get("equipo") or "").strip()),
+            "origen": origen or "",
+            "destino": destino or "",
+            "fecha_aceptada": (fa.date().isoformat() if hasattr(fa, "date") else str(fa or "")[:10]) or date.today().isoformat(),
+            "valor": int(row.get("valor_aprobado") or 0) or int(row.get("valor") or 0),
+            "moneda": row.get("moneda") or "COP",
+            "comercial": row.get("realizada") or "",
+            "unidad": row.get("unidad") or "",
+        }
+        cur.execute("INSERT INTO panel_envios (oferta_num, accion, payload) VALUES (%s,%s,%s)",
+                    (num_fmt, accion, json.dumps(payload, ensure_ascii=False, default=str)))
+    except Exception as e:
+        print(f"[PANEL] No se pudo encolar la oferta {oferta_id}: {e}")
+
+
+def _panel_enviar_pendientes(limite=20):
+    """Manda al Panel lo que esté en la bandeja de salida. Reintenta con espera
+    creciente; después de 50 intentos deja de insistir (la fila queda guardada)."""
+    url = (os.environ.get("PANEL_URL") or "").strip().rstrip("/")
+    clave = _panel_clave()
+    if not url or not clave:
+        return 0
+    import urllib.request
+    enviados = 0
+    try:
+        with get_conn() as conn:
+            cur = conn.cursor()
+            cur.execute("""SELECT id, payload FROM panel_envios
+                           WHERE enviado IS NULL AND intentos < 50
+                             AND (proximo IS NULL OR proximo <= now())
+                           ORDER BY id LIMIT %s""", (limite,))
+            filas = fetchall(cur) or []
+        for f in filas:
+            pl = f["payload"]
+            data = (pl if isinstance(pl, str) else json.dumps(pl, ensure_ascii=False)).encode("utf-8")
+            err = None
+            try:
+                req = urllib.request.Request(url + "/api/integracion/ofertas", data=data, method="POST",
+                                             headers={"Content-Type": "application/json",
+                                                      "X-Integracion-Clave": clave})
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    rta = json.loads(resp.read().decode("utf-8") or "{}")
+                if not rta.get("ok"):
+                    err = str(rta.get("error") or "respuesta sin ok")[:300]
+            except Exception as e:
+                err = str(e)[:300]
+            with get_conn() as conn:
+                cur = conn.cursor()
+                if err is None:
+                    cur.execute("UPDATE panel_envios SET enviado=now(), intentos=intentos+1, ultimo_error=NULL WHERE id=%s", (f["id"],))
+                    enviados += 1
+                else:
+                    cur.execute("""UPDATE panel_envios SET intentos=intentos+1, ultimo_error=%s,
+                                   proximo = now() + make_interval(mins => LEAST(60, 1 + intentos * 2))
+                                   WHERE id=%s""", (err, f["id"]))
+    except Exception as e:
+        print(f"[PANEL] Error enviando la bandeja de salida: {e}")
+    return enviados
+
+
+def _panel_loop():
+    import time
+    while True:
+        try:
+            _panel_enviar_pendientes()
+        except Exception as e:
+            print(f"[PANEL] {e}")
+        time.sleep(60)
+
+
+class PanelAvisoBody(BaseModel):
+    # El Panel manda null en osi/detalle cuando no hay; los avisos pueden llegar
+    # repetidos (reintentos): es idempotente, solo se registra lo que cambia.
+    oferta: Optional[str] = ""
+    osi: Optional[str] = ""
+    estado: Optional[str] = ""
+    servicio_id: Optional[str] = ""
+    fecha: Optional[str] = ""
+    detalle: Optional[str] = ""
+
+
+@app.post("/api/integracion/panel")
+def integracion_panel(body: PanelAvisoBody, request: Request):
+    """Aviso del Panel de Operación: OSI escrita / en ejecución / ejecutado /
+    cancelado. Se protege con la clave compartida (no usa sesión)."""
+    import hmac
+    clave = _panel_clave()
+    if not clave:
+        raise HTTPException(503, "Integración con el Panel no configurada")
+    if not hmac.compare_digest(request.headers.get("X-Integracion-Clave", "").encode("utf-8"), clave.encode("utf-8")):
+        raise HTTPException(401, "Clave de integración inválida")
+    estado = _PANEL_ESTADOS.get((body.estado or "").strip().lower())
+    sid = (body.servicio_id or "").strip()[:64]
+    num = re.sub(r"[^0-9]", "", body.oferta or "")
+    if not estado or not sid or not num:
+        raise HTTPException(400, "Faltan oferta, servicio_id o estado válido")
+    osi_num = (body.osi or "").strip()[:40]
+    with get_conn() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT id, num, cliente, valor, valor_aprobado, pdf_data, general FROM ofertas "
+                    "WHERE num=%s AND COALESCE(anulada,false)=false", (num,))
+        of = fetchone(cur)
+        if not of:
+            raise HTTPException(404, "Oferta no encontrada")
+        cur.execute("SELECT id, numero_osi, estado FROM osi WHERE panel_servicio_id=%s", (sid,))
+        ex = fetchone(cur)
+        # Sin OSI escrita todavía en el Panel: número provisional (se cambia
+        # solo cuando Yilliam la escriba).
+        numero = osi_num or ("PANEL-" + sid[:20])
+        cur.execute("SELECT id FROM osi WHERE numero_osi=%s AND COALESCE(panel_servicio_id,'')<>%s", (numero, sid))
+        if fetchone(cur):
+            numero = numero + " (" + sid[:8] + ")"   # el número ya lo usa otra OSI
+        pdf = of.get("pdf_data")
+        if isinstance(pdf, str):
+            try: pdf = json.loads(pdf)
+            except Exception: pdf = {}
+        origen, destino = _origen_destino(of, pdf or {})
+        if ex:
+            cur.execute("UPDATE osi SET numero_osi=%s, estado=%s, oferta_id=%s, oferta_num=%s WHERE id=%s",
+                        (numero, estado, of["id"], of["num"], ex["id"]))
+            cambio = (ex.get("estado") != estado) or (ex.get("numero_osi") != numero)
+        else:
+            cur.execute("""INSERT INTO osi (numero_osi, oferta_id, oferta_num, responsable, cliente,
+                                            origen, destino, valor, estado, panel_servicio_id, observaciones)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                        (numero, of["id"], of["num"], "Panel de Operación", of.get("cliente") or "",
+                         origen or "", destino or "", int(of.get("valor_aprobado") or 0) or int(of.get("valor") or 0),
+                         estado, sid, json.dumps({"fuente": "Panel de Operación"}, ensure_ascii=False)))
+            cambio = True
+        cur.execute("SELECT seguimiento FROM ofertas WHERE id=%s", (of["id"],))
+        antes = (fetchone(cur) or {}).get("seguimiento")
+        _sync_oferta_desde_osi(cur, of["id"])
+        cur.execute("SELECT seguimiento FROM ofertas WHERE id=%s", (of["id"],))
+        despues = (fetchone(cur) or {}).get("seguimiento")
+        if cambio or antes != despues:
+            cur.execute("""INSERT INTO oferta_historial (oferta_id, oferta_num, campo, valor_ant, valor_nuevo, usuario)
+                           VALUES (%s,%s,'Panel de Operación',%s,%s,'Panel de Operación')""",
+                        (of["id"], of["num"], f"seguimiento {antes or '—'}",
+                         f"OSI {osi_num or '(sin escribir)'} · {estado} → seguimiento {despues or '—'}"
+                         + (f" · {body.detalle[:200]}" if body.detalle else "")))
+        cur.execute("UPDATE notificaciones SET leida = true WHERE oferta_id=%s", (of["id"],))
+    return {"ok": True}
+
+
+@app.get("/api/integracion/panel/estado")
+def integracion_panel_estado(request: Request):
+    """Para revisar la conexión: configuración y bandeja de salida (solo lectura)."""
+    with get_conn() as conn:
+        cur = conn.cursor()
+        cur.execute("""SELECT COUNT(*) FILTER (WHERE enviado IS NOT NULL) AS enviados,
+                              COUNT(*) FILTER (WHERE enviado IS NULL AND intentos < 50) AS pendientes,
+                              COUNT(*) FILTER (WHERE enviado IS NULL AND intentos >= 50) AS fallidos
+                       FROM panel_envios""")
+        r = fetchone(cur) or {}
+        cur.execute("SELECT oferta_num, accion, intentos, ultimo_error, creado, enviado FROM panel_envios ORDER BY id DESC LIMIT 15")
+        ult = fetchall(cur) or []
+    return {"configurado": bool((os.environ.get("PANEL_URL") or "").strip() and _panel_clave()),
+            **{k: int(v or 0) for k, v in r.items()}, "ultimos": ult}
 
 
 # ── Copiloto IA de OSI: llega con la OSI casi lista desde la oferta aceptada ───
@@ -10671,6 +10917,13 @@ def _startup_sync_proyeccion():
         print(f"[STARTUP] Auto-facturado {aplicado} · Proyección {res}")
     except Exception as e:
         print(f"[STARTUP] No se pudo sincronizar la Proyección: {e}")
+
+
+@app.on_event("startup")
+def _startup_panel_integracion():
+    """Bandeja de salida hacia el Panel de Operación: la revisa cada minuto."""
+    import threading
+    threading.Thread(target=_panel_loop, daemon=True).start()
 
 
 if __name__ == '__main__':
