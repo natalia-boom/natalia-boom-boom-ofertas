@@ -3085,7 +3085,7 @@ def _serialize(d: dict) -> dict:
 # ── App ───────────────────────────────────────────────────────────────────────
 app = FastAPI(title="BOOM Logistics - Control de Ofertas")
 
-_AUTH_PUBLIC = {"", "/", "/manual", "/anexo-legal", "/auth/login", "/auth/logout", "/auth/me", "/auth/cambiar-clave", "/api/logo", "/api/login-bg", "/api/inicio-bg",
+_AUTH_PUBLIC = {"", "/", "/manual", "/tablero-tv", "/anexo-legal", "/auth/login", "/auth/logout", "/auth/me", "/auth/cambiar-clave", "/api/logo", "/api/login-bg", "/api/inicio-bg",
                 "/manifest.webmanifest", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/icon-192.png", "/icon-512.png", "/favicon.ico", "/api/version"}
 _WRITE_METHODS = {"POST", "PUT", "DELETE", "PATCH"}
 # Rutas de escritura del módulo OPERACIONES (OSI, equipos, alertas). Un usuario
@@ -4366,7 +4366,7 @@ def index():
 # AUNQUE tengan la pestaña abierta (el front pregunta esto cada ciclo y, si cambió,
 # muestra la alarma). Para avisar de una nueva actualización: sube esta fecha
 # (debe coincidir con AVISO_UPDATE.version del index.html) y redespliega.
-APP_VERSION = "2026-11-19d"
+APP_VERSION = "2026-12-11a"
 APP_UPDATE_MSG = ("Hicimos mejoras en la plataforma. Por favor <b>reinicia</b> "
                   "(cierra sesión y vuelve a entrar, o presiona "
                   "<b>Ctrl&nbsp;+&nbsp;Shift&nbsp;+&nbsp;R</b>) para ver los cambios.")
@@ -4383,6 +4383,64 @@ def api_version():
 def manual():
     """Manual interactivo para el equipo (Willy, Boris). Público, sin login."""
     return FileResponse("templates/manual.html")
+
+
+@app.get("/tablero-tv", response_class=HTMLResponse)
+def tablero_tv_pagina():
+    """Tablero para TELEVISOR (estilo salidas de aeropuerto, pantalla fija).
+    La página es pública pero NO trae datos: los pide a /api/tablero-tv, que
+    exige sesión. En el televisor se inicia sesión una vez en la plataforma."""
+    return FileResponse("templates/tablero_tv.html", headers={
+        "Cache-Control": "no-cache, no-store, must-revalidate"})
+
+
+@app.get("/api/tablero-tv")
+def tablero_tv_datos():
+    """Ofertas ACEPTADAS vigentes por ejecutar / en ejecución / ejecutadas sin
+    facturar, con su OSI (tabla osi, que llena el Panel de Operación)."""
+    with get_conn() as conn:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT o.id, o.num, o.cliente, o.realizada, o.seguimiento, o.aceptada_fecha, o.fecha,
+                   o.general, o.pdf_data,
+                   (SELECT string_agg(s.numero_osi, ' · ' ORDER BY s.id) FROM osi s
+                     WHERE s.oferta_id = o.id AND COALESCE(s.estado,'') <> 'Cancelado'
+                       AND s.numero_osi NOT LIKE 'PANEL-%%') AS osis
+            FROM ofertas o
+            WHERE UPPER(COALESCE(o.respuesta,'')) = 'ACEPTADA'
+              AND COALESCE(o.anulada,false) = false AND COALESCE(o.es_prueba,false) = false
+              AND COALESCE(o.seguimiento,'') NOT IN ('Facturada','Cancelado')
+              AND o.fecha >= (current_date - interval '13 months')
+            ORDER BY COALESCE(o.aceptada_fecha, o.fecha::timestamptz) DESC NULLS LAST
+            LIMIT 120
+        """)
+        filas = fetchall(cur) or []
+    out = []
+    for r in filas:
+        pdf = r.get("pdf_data")
+        if isinstance(pdf, str):
+            try: pdf = json.loads(pdf)
+            except Exception: pdf = {}
+        pdf = pdf if isinstance(pdf, dict) else {}
+        try:
+            og, de = _origen_destino(r, pdf)
+        except Exception:
+            og, de = "", ""
+        seg = (r.get("seguimiento") or "").strip()
+        estado = {"En ejecución": "en_ejecucion", "Ejecutado": "ejecutado"}.get(seg, "por_ejecutar")
+        num = str(r.get("num") or "")
+        fa = r.get("aceptada_fecha") or r.get("fecha")
+        out.append({
+            "oferta": num[:2] + "-" + num[2:] if len(num) > 2 else num,
+            "cliente": r.get("cliente") or "",
+            "comercial": r.get("realizada") or "",
+            "origen": og or "", "destino": de or "",
+            "carga": re.sub(r"\s+", " ", str(pdf.get("descripcion") or r.get("general") or "")).strip()[:140],
+            "aceptada": fa.isoformat()[:10] if hasattr(fa, "isoformat") else str(fa or "")[:10],
+            "osi": r.get("osis") or "",
+            "estado": estado,
+        })
+    return {"ahora": datetime.now().isoformat(), "salidas": out}
 
 
 @app.get("/rentabilidad/herramienta", response_class=HTMLResponse)
@@ -5287,6 +5345,13 @@ def list_ofertas():
                     (f"(CASE WHEN jsonb_typeof({_pd}) = 'object' THEN {_pd} - 'ia_html' "
                      f"ELSE {_pd} END) AS pdf_data") if c == "pdf_data" else c
                     for c in cols)
+                # Panel de Operación: si tracking lleva la oferta (OSI escrita allá),
+                # Ofertas Aprobadas muestra la etiqueta "Panel" y el número de OSI.
+                sel += (", EXISTS (SELECT 1 FROM osi p WHERE p.oferta_id = ofertas.id "
+                        "AND p.panel_servicio_id IS NOT NULL AND p.estado <> 'Cancelado') AS panel_vinculada"
+                        ", (SELECT string_agg(p.numero_osi, ', ' ORDER BY p.id) FROM osi p "
+                        "WHERE p.oferta_id = ofertas.id AND p.panel_servicio_id IS NOT NULL "
+                        "AND p.estado <> 'Cancelado' AND left(p.numero_osi, 6) <> 'PANEL-') AS panel_osi")
                 cur.execute(f"SELECT {sel} FROM ofertas ORDER BY CAST(num AS INTEGER) DESC")
                 return fetchall(cur)
             except Exception:
@@ -8500,6 +8565,9 @@ def _panel_enviar_pendientes(limite=20):
     """Manda al Panel lo que esté en la bandeja de salida. Reintenta con espera
     creciente; después de 50 intentos deja de insistir (la fila queda guardada)."""
     url = (os.environ.get("PANEL_URL") or "").strip().rstrip("/")
+    # Acepta la dirección base del Panel o la ruta completa (.../api/integracion/ofertas).
+    if url.endswith("/api/integracion/ofertas"):
+        url = url[: -len("/api/integracion/ofertas")]
     clave = _panel_clave()
     if not url or not clave:
         return 0
@@ -8520,7 +8588,9 @@ def _panel_enviar_pendientes(limite=20):
             try:
                 req = urllib.request.Request(url + "/api/integracion/ofertas", data=data, method="POST",
                                              headers={"Content-Type": "application/json",
-                                                      "X-Integracion-Clave": clave})
+                                                      "X-Integracion-Clave": clave,
+                                                      # Cloudflare bloquea el agente "Python-urllib" (error 1010 → 403).
+                                                      "User-Agent": "BOOM-ControlOfertas/1.0"})
                 with urllib.request.urlopen(req, timeout=15) as resp:
                     rta = json.loads(resp.read().decode("utf-8") or "{}")
                 if not rta.get("ok"):

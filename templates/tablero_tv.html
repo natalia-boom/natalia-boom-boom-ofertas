@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>BOOM · Tablero de Operaciones</title>
+<style>
+/* Tablero para TELEVISOR — pantalla FIJA (sin páginas que roten).
+   Las filas se ajustan solas para caber en la pantalla; los datos se
+   refrescan cada 60 s sin mover nada. Colores (Natalia 2026-12-10):
+   FALTA OSI rojo · Por ejecutar verde · En ejecución azul · Ejecutado amarillo. */
+:root{--naranja:#ff7900;--verde:#22c55e;--rojo:#ef4444;--amarillo:#facc15;--azul:#3b82f6;--ambar:#ffd37a;--fs:16px}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#050608;color:#f2f2f2;
+  font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,"Liberation Mono",monospace}
+body{cursor:none}
+.tv{position:fixed;inset:0;display:flex;flex-direction:column;
+  background:radial-gradient(120% 70% at 50% -15%,#1f2630 0%,#0b0d10 55%,#050608 100%)}
+.tv::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:repeating-linear-gradient(to bottom,rgba(255,255,255,.025) 0 1px,transparent 1px 3px)}
+header{display:flex;align-items:center;gap:1.6vw;padding:1.4vh 2vw;background:linear-gradient(180deg,#1c2128,#11151a);
+  border-bottom:.45vh solid var(--naranja)}
+.logo{height:5.2vh;width:auto;filter:drop-shadow(0 0 10px rgba(255,121,0,.35))}
+.tit{flex:1;min-width:0}
+.tit h1{margin:0;font-size:3.6vh;letter-spacing:.24em;color:var(--ambar);text-shadow:0 0 14px rgba(255,211,122,.35)}
+.tit p{margin:.3vh 0 0;font-size:1.45vh;letter-spacing:.2em;text-transform:uppercase;color:#8b96a3}
+.kpis{display:flex;gap:1vw}
+.kpi{min-width:8.5vw;padding:.8vh 1vw;border-radius:1vh;background:#12161b;border:1px solid #2a3038;text-align:center}
+.kpi b{display:block;font-size:4.2vh;line-height:1.05}
+.kpi span{font-size:1.25vh;letter-spacing:.14em;text-transform:uppercase;color:#aab4bf}
+.kpi.verde b{color:var(--verde)} .kpi.rojo b{color:var(--rojo)} .kpi.azul b{color:var(--azul)} .kpi.amarillo b{color:var(--amarillo)}
+.reloj{text-align:right}
+.reloj b{display:block;font-size:4.6vh;color:var(--ambar);letter-spacing:.08em;text-shadow:0 0 12px rgba(255,211,122,.45)}
+.reloj span{font-size:1.4vh;color:#8b96a3;letter-spacing:.12em;text-transform:uppercase}
+main{flex:1;min-height:0;position:relative;padding:0 1.2vw}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:var(--fs)}
+th{text-align:left;padding:.9vh .6vw .7vh;font-size:calc(var(--fs)*.72);letter-spacing:.16em;text-transform:uppercase;
+  color:var(--naranja);border-bottom:1px solid #2a2e33;background:rgba(255,121,0,.06)}
+td{padding:calc(var(--fs)*.42) .5vw;border-bottom:1px solid #1a1e24;vertical-align:middle;text-transform:uppercase;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+tbody tr:nth-child(even){background:rgba(255,255,255,.025)}
+tr.sin-osi td:first-child{box-shadow:inset .35vw 0 0 var(--rojo)}
+.c-of{width:10.5%} .c-cl{width:18%} .c-ru{width:23%} .c-ca{width:17.5%} .c-fe{width:7.5%} .c-os{width:11%} .c-es{width:12.5%}
+.cli{font-weight:800;color:#fff}
+.ru{color:#e6edf3} .ca{color:#93a0ad;font-size:calc(var(--fs)*.85)}
+.flap{display:inline-flex;gap:2px}
+.flap i{font-size:.82em;font-style:normal;display:inline-block;min-width:1.05em;padding:.12em .14em;text-align:center;font-weight:800;color:var(--ambar);
+  background:linear-gradient(#2a2f36 0 48%,#000 48% 52%,#1a1e23 52% 100%);border-radius:3px}
+.falta{display:inline-block;padding:.18em .5em;border-radius:.3em;background:var(--rojo);color:#fff;font-weight:900;letter-spacing:.08em;
+  box-shadow:0 0 14px rgba(239,68,68,.55);animation:parpadeo 1.2s ease-in-out infinite}
+@keyframes parpadeo{50%{opacity:.35;box-shadow:none}}
+.est{display:inline-flex;align-items:center;gap:.45em;padding:.2em .7em;border-radius:999px;font-weight:900;letter-spacing:.04em;font-size:calc(var(--fs)*.85)}
+.est::before{content:"";width:.6em;height:.6em;border-radius:50%;background:currentColor}
+.e-por_ejecutar{color:#04210f;background:var(--verde);box-shadow:0 0 12px rgba(34,197,94,.45)}
+.e-en_ejecucion{color:#fff;background:var(--azul);box-shadow:0 0 12px rgba(59,130,246,.5)}
+.e-en_ejecucion::before{animation:pulso 1.4s ease-in-out infinite}
+@keyframes pulso{50%{transform:scale(.5);opacity:.5}}
+.e-ejecutado{color:#231c00;background:var(--amarillo)}
+footer{display:flex;align-items:center;gap:1.2vw;padding:.9vh 2vw;border-top:1px solid #1f2328;background:#0b0e12;
+  font-size:1.3vh;color:#8b96a3;letter-spacing:.08em;text-transform:uppercase}
+footer .est,footer .falta{font-size:1.2vh;animation:none;box-shadow:none}
+footer .sp{flex:1}
+.msg[hidden],.mas[hidden]{display:none!important}
+.msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;font-size:2.6vh;color:#aab4bf;padding:4vh}
+.msg a{color:var(--naranja)}
+.mas{padding:.8vh .6vw;color:#8b96a3;font-size:calc(var(--fs)*.8);letter-spacing:.1em}
+@media (prefers-reduced-motion:reduce){.falta,.e-en_ejecucion::before{animation:none}}
+</style>
+</head>
+<body>
+<div class="tv">
+  <header>
+    <img class="logo" src="/api/logo" alt="BOOM" onerror="this.remove()">
+    <div class="tit">
+      <h1>SALIDAS</h1>
+      <p>Tablero de operaciones · ofertas aceptadas</p>
+    </div>
+    <div class="kpis">
+      <div class="kpi verde"><b id="kPend">–</b><span>Por ejecutar</span></div>
+      <div class="kpi rojo"><b id="kFalta">–</b><span>Falta OSI</span></div>
+      <div class="kpi azul"><b id="kEjec">–</b><span>En ejecución</span></div>
+      <div class="kpi amarillo"><b id="kHecho">–</b><span>Ejecutado</span></div>
+    </div>
+    <div class="reloj"><b id="hora">--:--</b><span id="fecha"></span></div>
+  </header>
+  <main id="main">
+    <table>
+      <colgroup><col class="c-of"><col class="c-cl"><col class="c-ru"><col class="c-ca"><col class="c-fe"><col class="c-os"><col class="c-es"></colgroup>
+      <thead><tr><th>Oferta</th><th>Cliente</th><th>Origen → Destino</th><th>Carga</th><th>Aceptada</th><th>OSI</th><th>Estado</th></tr></thead>
+      <tbody id="filas"></tbody>
+    </table>
+    <div class="mas" id="mas" hidden></div>
+    <div class="msg" id="msg">Cargando…</div>
+  </main>
+  <footer>
+    <span class="falta">FALTA OSI</span>
+    <span class="est e-por_ejecutar">Por ejecutar</span>
+    <span class="est e-en_ejecucion">En ejecución</span>
+    <span class="est e-ejecutado">Ejecutado</span>
+    <span class="sp"></span>
+    <span id="act">—</span>
+  </footer>
+</div>
+<script>
+(function () {
+  "use strict";
+  var EST = { por_ejecutar: "Por ejecutar", en_ejecucion: "En ejecución", ejecutado: "Ejecutado" };
+  var datos = [];
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+  function flap(t) { var s = el("span", "flap"); String(t).split("").forEach(function (c) { s.appendChild(el("i", "", c === " " ? " " : c)); }); return s; }
+  function ddmm(iso) { return iso && iso.length >= 10 ? iso.slice(8, 10) + "/" + iso.slice(5, 7) : "--/--"; }
+  function reloj() {
+    var d = new Date();
+    $("hora").textContent = d.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit", hour12: false });
+    $("fecha").textContent = d.toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" });
+  }
+  // Pantalla FIJA: elige el tamaño de letra para que todas las filas quepan.
+  // Si aun con la letra mínima no caben, muestra las que caben + "y N más".
+  function pintar() {
+    var main = $("main"), tb = $("filas");
+    var activos = datos.filter(function (x) { return x.estado !== "ejecutado"; });
+    $("kPend").textContent = activos.filter(function (x) { return x.estado === "por_ejecutar"; }).length;
+    $("kFalta").textContent = activos.filter(function (x) { return !x.osi; }).length;
+    $("kEjec").textContent = datos.filter(function (x) { return x.estado === "en_ejecucion"; }).length;
+    $("kHecho").textContent = datos.filter(function (x) { return x.estado === "ejecutado"; }).length;
+    // Orden: falta OSI primero, luego en ejecución, por ejecutar y ejecutado; dentro, lo más reciente arriba.
+    var peso = { en_ejecucion: 1, por_ejecutar: 2, ejecutado: 3 };
+    var lista = datos.slice().sort(function (a, b) {
+      var fa = a.osi || a.estado === "ejecutado" ? 1 : 0, fb = b.osi || b.estado === "ejecutado" ? 1 : 0;
+      if (fa !== fb) return fa - fb;
+      if (peso[a.estado] !== peso[b.estado]) return peso[a.estado] - peso[b.estado];
+      return (b.aceptada || "").localeCompare(a.aceptada || "");
+    });
+    $("msg").hidden = lista.length > 0;
+    if (!lista.length) $("msg").textContent = "No hay ofertas aceptadas pendientes. ✈";
+    var alto = main.clientHeight, n = lista.length, fs = 26, MIN = 11, mostrar = n;
+    function render(k) {
+      tb.replaceChildren();
+      lista.slice(0, k).forEach(function (x) {
+        var tr = el("tr", x.osi ? "" : (x.estado === "ejecutado" ? "" : "sin-osi"));
+        var ruta = [x.origen, x.destino].filter(Boolean).join(" → ") || "—";
+        var celdas = [flap(x.oferta), el("span", "cli", x.cliente), el("span", "ru", ruta), el("span", "ca", x.carga || "—"),
+          flap(ddmm(x.aceptada)),
+          x.osi ? flap(x.osi.length > 9 ? x.osi.slice(0, 9) : x.osi) : (x.estado === "ejecutado" ? el("span", "ca", "—") : el("span", "falta", "FALTA OSI")),
+          el("span", "est e-" + x.estado, EST[x.estado] || x.estado)];
+        celdas.forEach(function (c) { var td = el("td"); td.appendChild(c); if (c.textContent) td.title = c.textContent; tr.appendChild(td); });
+        tb.appendChild(tr);
+      });
+      var resto = n - k;
+      $("mas").hidden = resto <= 0;
+      $("mas").textContent = resto > 0 ? "… y " + resto + " más" : "";
+    }
+    for (; fs >= MIN; fs -= 0.5) {
+      document.documentElement.style.setProperty("--fs", fs + "px");
+      render(n);
+      if (main.scrollHeight <= alto) break;
+    }
+    if (main.scrollHeight > alto) {
+      while (mostrar > 1 && main.scrollHeight > alto) { mostrar--; render(mostrar); }
+    }
+  }
+  function cargar() {
+    fetch("/api/tablero-tv", { credentials: "same-origin", cache: "no-store" })
+      .then(function (r) {
+        if (r.status === 401) throw { login: true };
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (d) {
+        datos = d.salidas || [];
+        pintar();
+        $("act").textContent = "Actualizado " + new Date().toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit", hour12: false });
+      })
+      .catch(function (e) {
+        if (e && e.login) {
+          $("filas").replaceChildren();
+          var m = $("msg"); m.hidden = false; m.replaceChildren();
+          m.appendChild(document.createTextNode("Para ver el tablero, inicia sesión en la plataforma en este navegador: "));
+          var a = el("a", "", "ir a Control de Ofertas"); a.href = "/"; m.appendChild(a);
+          document.body.style.cursor = "auto";
+        } else {
+          $("act").textContent = "Sin conexión · reintentando";
+        }
+      });
+  }
+  // Doble clic = pantalla completa del navegador (en el televisor).
+  document.addEventListener("dblclick", function () {
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () {});
+  });
+  window.addEventListener("resize", function () { if (datos.length) pintar(); });
+  reloj(); setInterval(reloj, 15000);
+  cargar(); setInterval(cargar, 60000);
+})();
+</script>
+</body>
+</html>

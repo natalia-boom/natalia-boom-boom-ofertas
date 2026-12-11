@@ -202,6 +202,9 @@ tbody td { padding: 11px 14px; vertical-align: middle; }
 .badge-aceptada   { background: #dcfce7; color: #15803d; }
 .badge-rechazada  { background: #fee2e2; color: #b91c1c; }
 .badge-seguimiento{ background: #fef3c7; color: #92400e; }
+/* Etiqueta "🔗 Panel" en Ofertas Aprobadas: el estado lo mueve tracking desde el Panel de Operación. */
+.panel-tag{ margin-top:4px; display:inline-block; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  background:#e8f1fb; color:#1d4f8a; border:1px solid #b9d3f0; border-radius:9px; padding:1px 7px; font-size:9.5px; font-weight:700; }
 .badge-recibido   { background: #e0e7ff; color: #4338ca; }
 .js-saludo { font-weight:800; font-size:1.08em; color:var(--orange); display:inline-block; margin-bottom:2px; }
 .badge-proceso    { background: #ede9fe; color: #6d28d9; }
@@ -1100,7 +1103,7 @@ body.rol-viewer .write-only { display:none !important; }
       <div class="modulo-icon"><svg viewBox="0 0 24 24"><path d="M4 7h8M16.5 7H20M4 17h3.5M12 17h8"/><circle cx="14.5" cy="7" r="2.3"/><circle cx="9.5" cy="17" r="2.3"/></svg></div>
       <div class="modulo-txt">
         <div class="modulo-title">Operaciones</div>
-        <div class="modulo-desc">Alertas de proyectos aceptados y gestión de Órdenes de Servicio Internas (OSI)</div>
+        <div class="modulo-desc">OSI y presupuestos de los proyectos (el seguimiento lo lleva tracking en el Panel de Operación)</div>
       </div>
       <div class="modulo-tag">Ingresar</div>
     </div>
@@ -1201,6 +1204,7 @@ body.rol-viewer .write-only { display:none !important; }
   <!-- Tablero oculto (2026-11-03, Natalia): lo mismo está en Dashboard, Ofertas Aprobadas y Facturación. Para volver a mostrarlo, quitar hidden/style. -->
   <button class="tab-btn" onclick="switchTab('tablero')" hidden style="display:none;"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.2"/></svg>Tablero</button>
   <button class="tab-btn" onclick="switchTab('facturacion')"><svg viewBox="0 0 24 24"><path d="M6 2h9l3 3v17l-3-2-3 2-3-2-3 2V2z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>Facturación</button>
+  <button class="tab-btn" id="tabTvBtn" style="display:none;" onclick="window.open('/tablero-tv', 'boom_tablero_tv')" title="Abre el tablero de salidas para el televisor (pestaña nueva)"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="1.5"/><path d="M8 21h8M12 17v4"/></svg>Tablero TV</button>
   <button class="tab-btn" id="tabOperacionesBtn" style="display:none;" onclick="switchTab('operaciones')"><svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>Notificaciones</button>
   <button class="tab-btn" id="tabOsiBtn" style="display:none;" onclick="switchTab('osi')"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4.5h6V7H9z"/><path d="M8.5 12h7M8.5 16h5"/></svg>OSI</button>
   <button class="tab-btn" id="tabEquiposBtn" style="display:none;" onclick="switchTab('equipos')"><svg viewBox="0 0 24 24"><path d="M3 17V6a1 1 0 0 1 1-1h10v12M14 8h4l3 4v5h-3"/><circle cx="7.5" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/></svg>Equipos</button>
@@ -3971,7 +3975,7 @@ function showModuloSelector(user) {
 
 const MODULO_INFO = {
   comercial:     { subtitulo: 'Control de Ofertas Comerciales',   tab: 'dashboard',      tabsComercial: true  },
-  operaciones:   { subtitulo: 'Módulo de Operaciones',            tab: 'operaciones',    tabsComercial: false },
+  operaciones:   { subtitulo: 'Módulo de Operaciones',            tab: 'osi',            tabsComercial: false },
   tarifario:     { subtitulo: 'Tarifario Automático',             tab: 'tarifario',      tabsComercial: false },
   ti:            { subtitulo: 'Tecnología — TI',                  tab: 'ti',             tabsComercial: false },
   rentabilidad:  { subtitulo: 'Módulo de Rentabilidad',           tab: 'rentabilidad',   tabsComercial: false },
@@ -3989,9 +3993,12 @@ function enterModulo(modulo) {
     if (btn) btn.style.display = info.tabsComercial ? '' : 'none';
   });
   document.getElementById('tabClientesBtn').style.display    = info.tabsComercial ? '' : 'none';
-  document.getElementById('tabOperacionesBtn').style.display   = modulo === 'operaciones'   ? '' : 'none';
+  document.getElementById('tabTvBtn').style.display         = info.tabsComercial ? '' : 'none';
+  // 2026-12-10: Notificaciones y Equipos OCULTAS (lo hace el Panel de Operación: avisos automáticos y flota con GPS).
+  // Código intacto: para volver a mostrarlas, cambiar 'none' por (modulo === 'operaciones' ? '' : 'none').
+  document.getElementById('tabOperacionesBtn').style.display   = 'none';
   document.getElementById('tabOsiBtn').style.display           = modulo === 'operaciones'   ? '' : 'none';
-  document.getElementById('tabEquiposBtn').style.display       = modulo === 'operaciones'   ? '' : 'none';
+  document.getElementById('tabEquiposBtn').style.display       = 'none';
   document.getElementById('tabTarifarioBtn').style.display     = modulo === 'tarifario'     ? '' : 'none';
   document.getElementById('tabUsuariosBtn').style.display      = 'none'; // Usuarios está dentro del módulo TI
   document.getElementById('tabTiBtn').style.display            = modulo === 'ti'            ? '' : 'none';
@@ -4031,7 +4038,7 @@ function mostrarApp() {
 // a cada usuario le sonará UNA vez y verá el aviso hasta que lo cierre o reinicie.
 const AVISO_UPDATE = {
   activo:  true,
-  version: '2026-11-19d',
+  version: '2026-12-11a',
   mensaje: 'Hicimos mejoras en la plataforma. Por favor <b>reinicia</b> (cierra sesión y vuelve a entrar, o presiona <b>Ctrl&nbsp;+&nbsp;Shift&nbsp;+&nbsp;R</b>) para ver los cambios.'
 };
 // Sondeo al servidor: si se desplegó una versión MÁS NUEVA que la que cargó este
@@ -6696,6 +6703,7 @@ function filterAprobadas() {
           <option value="Facturada" ${o.seguimiento==='Facturada'?'selected':''}>Facturada</option>
           <option value="Cancelado" ${o.seguimiento==='Cancelado'?'selected':''}>Cancelado</option>
         </select>
+        ${o.panel_vinculada ? `<div class="panel-tag" title="Tracking lleva esta oferta en el Panel de Operación: el estado se actualiza solo">🔗 Panel${o.panel_osi ? ' · OSI ' + o.panel_osi : ' · falta OSI'}</div>` : ''}
       </td>
       <td style="text-align:center;vertical-align:top;white-space:nowrap;">
         ${_celdaCorreo(o)}
