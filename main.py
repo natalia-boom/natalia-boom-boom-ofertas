@@ -4483,7 +4483,8 @@ def tablero_tv_datos():
             WHERE UPPER(COALESCE(o.respuesta,'')) = 'ACEPTADA'
               AND COALESCE(o.anulada,false) = false AND COALESCE(o.es_prueba,false) = false
               AND COALESCE(o.seguimiento,'') NOT IN ('Facturada','Cancelado')
-              AND o.fecha >= (current_date - interval '13 months')
+              -- Solo lo aceptado en el MES ACTUAL (Natalia 2026-12-14: "solo diciembre").
+              AND o.aceptada_fecha >= date_trunc('month', (now() AT TIME ZONE 'America/Bogota'))
             ORDER BY COALESCE(o.aceptada_fecha, o.fecha::timestamptz) DESC NULLS LAST
             LIMIT 120
         """)
