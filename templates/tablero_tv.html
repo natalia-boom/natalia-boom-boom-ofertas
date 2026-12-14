@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>BOOM · Tablero de Operaciones</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap" rel="stylesheet">
 <style>
 /* Tablero para TELEVISOR — pantalla fija; si no caben todas las filas,
    rotan por tandas cada 15 s. Los datos se refrescan cada 60 s. Colores (Natalia 2026-12-10):
@@ -13,14 +15,14 @@
   --fondo:#1b2a4a;--fondo2:#15223d;--linea:#2c3e63;--texto:#e6ebf2;--suave:#aebbd0}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--fondo);color:var(--texto);
-  font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,"Liberation Mono",monospace}
+  font-family:"Montserrat","Segoe UI",Arial,sans-serif;font-weight:500}
 body{cursor:none}
 /* Azul marino BOOM (Natalia 2026-12-14): sin negro ni blanco puro, sin brillos, para no cansar la vista. */
 .tv{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--fondo)}
 header{display:flex;align-items:center;gap:1.6vw;padding:1.4vh 2vw;background:var(--fondo2);border-bottom:.45vh solid var(--naranja)}
 .logo{height:5.2vh;width:auto}
 .tit{flex:1;min-width:0}
-.tit h1{margin:0;font-size:3.6vh;letter-spacing:.16em;white-space:nowrap;color:var(--ambar)}
+.tit h1{margin:0;font-size:3.6vh;font-weight:800;letter-spacing:.08em;white-space:nowrap;color:var(--ambar)}
 .tit p{margin:.3vh 0 0;font-size:1.45vh;letter-spacing:.2em;text-transform:uppercase;color:var(--suave)}
 .kpis{display:flex;gap:1vw}
 .kpi{min-width:8.5vw;padding:.8vh 1vw;border-radius:1vh;background:var(--fondo);border:1px solid var(--linea);text-align:center}
@@ -34,17 +36,17 @@ main{flex:1;min-height:0;position:relative;padding:0 1.2vw}
 table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:var(--fs)}
 th{text-align:left;padding:.9vh .6vw .7vh;font-size:calc(var(--fs)*.72);letter-spacing:.16em;text-transform:uppercase;
   color:var(--ambar);border-bottom:1px solid var(--linea)}
-td{padding:calc(var(--fs)*.5) .5vw;border-bottom:1px solid var(--linea);vertical-align:middle;text-transform:uppercase;
+td{padding:calc(var(--fs)*.5) .5vw;letter-spacing:.01em;border-bottom:1px solid var(--linea);vertical-align:middle;text-transform:uppercase;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 tbody tr:nth-child(even){background:rgba(255,255,255,.03)}
 tr.sin-osi td:first-child{box-shadow:inset .35vw 0 0 var(--rojo)}
-.c-of{width:10.5%} .c-cl{width:18%} .c-ru{width:23%} .c-ca{width:17.5%} .c-fe{width:7.5%} .c-os{width:11%} .c-es{width:12.5%}
+.c-of{width:10.5%} .c-cl{width:19%} .c-ru{width:22%} .c-ca{width:13%} .c-fe{width:7%} .c-os{width:13%} .c-es{width:15.5%}
 .cli{font-weight:700;color:var(--texto)}
 .ru{color:var(--texto)} .ca{color:var(--suave);font-size:calc(var(--fs)*.85)}
-.flap{display:inline-flex;gap:2px}
+.flap{display:inline-flex;gap:2px;font-variant-numeric:tabular-nums}
 .flap i{font-size:.82em;font-style:normal;display:inline-block;min-width:1.05em;padding:.12em .14em;text-align:center;font-weight:700;color:var(--texto);
   background:var(--fondo2);border:1px solid var(--linea);border-radius:3px}
-.falta{display:inline-block;padding:.18em .5em;border-radius:.3em;background:var(--rojo);color:#fff;font-weight:800;letter-spacing:.08em;
+.falta{display:inline-block;padding:.18em .5em;font-size:.85em;border-radius:.3em;background:var(--rojo);color:#fff;font-weight:800;letter-spacing:.08em;
   animation:parpadeo 3s ease-in-out infinite}
 @keyframes parpadeo{50%{opacity:.7}}
 .est{display:inline-flex;align-items:center;gap:.45em;padding:.2em .7em;border-radius:999px;font-weight:800;letter-spacing:.04em;font-size:calc(var(--fs)*.85)}
