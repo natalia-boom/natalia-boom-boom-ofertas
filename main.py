@@ -2509,7 +2509,7 @@ _LUGAR_TXT = r"[A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ.]*(?:\s+[A-ZÁÉ
 _RE_VERBO_RUTA = re.compile(r"^(transporte|transportes|movilizaci[oó]n|traslado|cargue|carga|servicio|alquiler|izaje|montaje|desmonte|retiro|entrega|despacho|ruta|desde|recogida|recolecci[oó]n)s?\s+", re.I)
 
 
-def _origen_destino(oferta_row: dict, pdf: dict):
+def _od_base(oferta_row: dict, pdf: dict):
     """(origen, destino) de una oferta. Mismo criterio que Ofertas Aprobadas:
     1) campos del registro; 2) rótulos "Origen: … / Destino: …" en el texto de la
     oferta; 3) la ruta de la barra REF ("REF: 26-1363 | CLIENTE | A – B | MES");
@@ -2559,7 +2559,80 @@ def _origen_destino(oferta_row: dict, pdf: dict):
         if m:
             og = og or _RE_VERBO_RUTA.sub("", m.group(1)).strip()
             de = de or _RE_VERBO_RUTA.sub("", m.group(2)).strip()
+    if not (og and de):
+        # "… desde Cali hasta Santa Marta …" en cualquier parte del texto, solo con
+        # nombres propios (no toma "desde el cuarto hasta la bodega"); si no, una
+        # ruta "Malambo → Puerto Nuevo" dentro del texto (p. ej. en la tabla).
+        plano_u = re.sub(r"\s+", " ", _html_mod.unescape(plano))
+        m = re.search(r"\bdesde\s+(" + _LUGAR_TXT + r")\s+hasta\s+(?:el\s+|la\s+)?(" + _LUGAR_TXT + ")", plano_u)
+        if not m:
+            m = re.search("(" + _LUGAR_TXT + r")\s*→\s*(" + _LUGAR_TXT + ")", plano_u)
+        if m:
+            limpio = lambda v: _RE_VERBO_RUTA.sub("", re.split(r"\.\s", v.strip())[0]).strip(" .")
+            og, de = og or limpio(m.group(1)), de or limpio(m.group(2))
     return og, de
+
+
+# Palabras que no identifican un lugar (no sirven para comparar campo vs. texto).
+_OD_GENERICAS = {"puerto", "zona", "franca", "patio", "sociedad", "portuaria", "parque", "industrial",
+                 "carretera", "mina", "estacion", "terminal", "bodega", "planta", "sitio", "final",
+                 "obra", "proyecto", "cliente", "via", "hacia", "desde", "hasta", "entre", "sector",
+                 "municipio", "ciudad", "departamento", "colombia", "s.a.s", "sas", "ltda", "boom",
+                 "logistics", "confirmar", "definir", "coordenadas", "punto", "almacenamiento",
+                 "cargue", "descargue", "entrega", "origen", "destino"}
+
+
+def _od_norm(t):
+    import unicodedata
+    t = unicodedata.normalize("NFD", str(t or "").lower())
+    return "".join(c for c in t if unicodedata.category(c) != "Mn")
+
+
+def _od_claves(lugar):
+    """Palabras propias de un lugar ("PUERTO DE BUENAVENTURA" -> {"buenaventura"})."""
+    return {w for w in re.findall(r"[a-z0-9]{3,}", _od_norm(lugar)) if w not in _OD_GENERICAS and not w.isdigit()}
+
+
+def _od_mismo(a, b):
+    ka, kb = _od_claves(a), _od_claves(b)
+    return bool(ka and kb and (ka & kb))
+
+
+def _origen_destino(oferta_row: dict, pdf: dict):
+    """(origen, destino) de una oferta (ver _od_base).
+    CANDADO (caso 26-1667 REFISAMAG, dic-2026): los campos Origen/Destino del
+    Generador pueden quedar con la ruta de la oferta anterior. Si el texto de la
+    oferta trae una ruta clara y el lugar del campo NO aparece en el texto, manda
+    el texto. Si los campos traen la misma ruta al revés, se respeta el orden del
+    texto. Sin texto de oferta (ofertas viejas) los campos se usan tal cual."""
+    pdf = pdf or {}
+    og = str(pdf.get("origen") or "").strip()
+    de = str(pdf.get("destino") or "").strip()
+    if not (og or de):
+        return _od_base(oferta_row, pdf)
+    tog, tde = _od_base(oferta_row, {**pdf, "origen": "", "destino": ""})
+    html_txt = str(pdf.get("ia_html") or pdf.get("html") or "")
+    if not html_txt:
+        return (og or tog), (de or tde)
+    notas = pdf.get("notas") or ""
+    if isinstance(notas, list):
+        notas = "\n".join(str(x) for x in notas)
+    texto_n = _od_norm("\n".join([str(notas), re.sub(r"<[^>]+>", " ", html_txt),
+                                  str(oferta_row.get("general") or ""), str(oferta_row.get("seguimiento") or "")]))
+
+    def en_texto(lugar):
+        k = _od_claves(lugar)
+        return (not k) or any(w in texto_n for w in k)
+
+    if og and _od_claves(tog) and not en_texto(og) and not _od_mismo(og, tog):
+        print(f"[RUTA] Oferta {oferta_row.get('num')}: origen '{og}' no aparece en la oferta; se usa '{tog}'")
+        og = tog
+    if de and _od_claves(tde) and not en_texto(de) and not _od_mismo(de, tde):
+        print(f"[RUTA] Oferta {oferta_row.get('num')}: destino '{de}' no aparece en la oferta; se usa '{tde}'")
+        de = tde
+    if og and de and tog and tde and _od_mismo(og, tde) and _od_mismo(de, tog) and not _od_mismo(og, tog):
+        og, de = de, og
+    return (og or tog), (de or tde)
 
 
 import html as _html_mod
