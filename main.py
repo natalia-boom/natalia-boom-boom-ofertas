@@ -6501,7 +6501,10 @@ def update_oferta(oferta_id: int, oferta: OfertaUpdate, request: Request):
         # ── Cleanup when respuesta stops being ACEPTADA ──────────────────────
         # Si la oferta deja de estar aceptada, retira su notificación pendiente
         # y su OSI automática (solo si el líder aún no la ha trabajado).
-        elif prev_respuesta == "ACEPTADA" and nueva_respuesta != "ACEPTADA":
+        # OJO: solo si el cambio TRAE la respuesta. Un guardado parcial (p. ej. solo el
+        # valor aprobado) no trae "respuesta" y antes se tomaba como des-aceptar: el Panel
+        # cancelaba la oferta (caso 26-1522 / 26-1633 TRANSBORDER, 2026-12-15).
+        elif "respuesta" in fields and prev_respuesta == "ACEPTADA" and nueva_respuesta != "ACEPTADA":
             try:
                 with get_conn() as conn3:
                     cur3 = conn3.cursor()
