@@ -62,7 +62,9 @@ footer{display:flex;align-items:center;gap:1.2vw;padding:.9vh 2vw;border-top:1px
   font-size:1.3vh;color:var(--suave);letter-spacing:.08em;text-transform:uppercase}
 footer .est,footer .falta{font-size:1.2vh;animation:none}
 footer .sp{flex:1}
-.msg[hidden],.mas[hidden]{display:none!important}
+.msg[hidden],.mas[hidden],.sonido[hidden]{display:none!important}
+.sonido{position:fixed;right:2vw;bottom:5vh;z-index:5;cursor:pointer;border:0;border-radius:1vh;padding:1.4vh 2vw;
+  font:700 2vh "Montserrat","Segoe UI",Arial,sans-serif;background:var(--naranja);color:#1b2a4a}
 .msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;font-size:2.6vh;color:var(--suave);padding:4vh}
 .msg a{color:var(--ambar)}
 .mas{padding:.8vh .6vw;color:var(--suave);font-size:calc(var(--fs)*.8);letter-spacing:.1em}
@@ -94,6 +96,7 @@ footer .sp{flex:1}
     <div class="mas" id="mas" hidden></div>
     <div class="msg" id="msg">Cargando…</div>
   </main>
+  <button class="sonido" id="btnSonido" type="button">🔔 Activar sonido de notificaciones</button>
   <footer>
     <span class="falta">POR ASIGNAR</span>
     <span class="est e-por_ejecutar">Por ejecutar</span>
@@ -172,6 +175,49 @@ footer .sp{flex:1}
   setInterval(function () {
     if (porTanda && lista.length > porTanda) { tanda++; mostrarTanda(); }
   }, TANDA_SEG * 1000);
+  // SONIDO (Natalia 2026-12-15): cuando llega una oferta aceptada nueva suena una
+  // campanita de mostrador (dos golpes) y una voz dice "Nueva notificación". Los navegadores exigen UN clic
+  // para permitir sonido: botón "Activar sonido" (se recuerda en este equipo).
+  var ac = null, sonidoOn = false, conocidas = null;
+  function audio() { if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === "suspended") ac.resume(); return ac; }
+  function tono(f, t0, d, v) {
+    var a = audio(), o = a.createOscillator(), g = a.createGain(), s0 = a.currentTime + t0;
+    o.type = "sine"; o.frequency.value = f;
+    g.gain.setValueAtTime(0, s0); g.gain.linearRampToValueAtTime(v, s0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0008, s0 + d);
+    o.connect(g); g.connect(a.destination); o.start(s0); o.stop(s0 + d + 0.05);
+  }
+  function hablar(txt) {
+    if (!("speechSynthesis" in window)) return;
+    var u = new SpeechSynthesisUtterance(txt); u.lang = "es-CO"; u.rate = 0.95;
+    var v = speechSynthesis.getVoices().filter(function (x) { return x.lang && x.lang.indexOf("es") === 0; })[0];
+    if (v) u.voice = v;
+    speechSynthesis.speak(u);
+  }
+  // Campanita de mostrador ("¡pedido!"): golpe metálico brillante, dos veces.
+  function campanita(t0) {
+    [[2637, 0.32, 1.6], [3950, 0.12, 0.9], [5274, 0.07, 0.5], [7100, 0.04, 0.25]].forEach(function (p) { tono(p[0], t0, p[2], p[1]); });
+  }
+  function notificar() {
+    if (!sonidoOn) return;
+    campanita(0); campanita(0.35);
+    setTimeout(function () { hablar("Nueva notificación"); }, 1400);
+  }
+  function revisarNuevas() {
+    var ahora = datos.map(function (x) { return x.oferta; });
+    if (conocidas) {
+      var nuevas = ahora.filter(function (n) { return conocidas.indexOf(n) < 0; });
+      if (nuevas.length) notificar();
+    }
+    conocidas = ahora;
+  }
+  $("btnSonido").addEventListener("click", function () {
+    sonidoOn = true; audio(); $("btnSonido").hidden = true;
+    try { localStorage.setItem("tv_sonido", "1"); } catch (e) {}
+    campanita(0); setTimeout(function () { hablar("Notificaciones activadas"); }, 900);
+  });
+  // Si ya se activó antes en este equipo, se intenta sin clic (algunos navegadores lo permiten).
+  try { if (localStorage.getItem("tv_sonido") === "1") { sonidoOn = true; audio(); if (ac.state === "running") $("btnSonido").hidden = true; } } catch (e) {}
+  if ("speechSynthesis" in window) speechSynthesis.getVoices();
   function cargar() {
     fetch("/api/tablero-tv", { credentials: "same-origin", cache: "no-store" })
       .then(function (r) {
@@ -181,6 +227,7 @@ footer .sp{flex:1}
       })
       .then(function (d) {
         datos = d.salidas || [];
+        revisarNuevas();
         pintar();
         $("act").textContent = "Actualizado " + new Date().toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit", hour12: false });
       })
