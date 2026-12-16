@@ -100,6 +100,7 @@ NOTIF_TO = [
     "cnavarro@boomlts.com", "ingenieria@boomlts.com", "jsarmiento@boomlts.com",
     "hseboom@boomlts.com",  "rromerro@boomlts.com",   "analistadocumental@boomlts.com",
     "analistatracking@boomlts.com", "proyectos@boomlts.com",
+    "ncampomas@boomlts.com",
 ]
 NOTIF_CC = [
     "mjamis@boomlts.com", "operaciones@boomlts.com",
