@@ -3564,7 +3564,16 @@ _FACT_CLIENTE_GRUPO_SQL = """
           OR UPPER(cliente) LIKE '%TRANSFERPORT%'
           OR UPPER(cliente) LIKE '%PUERTO NUEVO%'
         THEN 'COLOMBIAN NATURAL RESOURCES'
-        ELSE cliente
+        -- Mismo NIT con nombres distintos en Vulcano (KOMATSU COLOMBIA / KOMATSU
+        -- COLOMBIA S.A.S., CERREJÓN / CERREJON LIMITED, REDGAMA / GAMALOG): se suman
+        -- como UN cliente con el nombre de su factura MÁS RECIENTE (Natalia 2026-12-17).
+        ELSE COALESCE((
+            SELECT v2.cliente FROM vulcano_facturas v2
+            WHERE v2.excluida = false AND COALESCE(v2.nit,'') <> ''
+              AND regexp_replace(v2.nit, '\\D', '', 'g')
+                  = regexp_replace(COALESCE(vulcano_facturas.nit,''), '\\D', '', 'g')
+            ORDER BY v2.fecha DESC NULLS LAST, v2.factura DESC
+            LIMIT 1), cliente)
     END
 """
 
