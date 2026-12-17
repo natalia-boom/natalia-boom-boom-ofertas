@@ -6863,7 +6863,22 @@ async function loadTopClientes(wrapId, limit) {
       'linear-gradient(90deg,#64748b,#94a3b8)',  // plata
       'linear-gradient(90deg,#b45309,#d97706)'   // bronce
     ];
-    let html = '<div style="display:flex;flex-direction:column;gap:14px;">';
+    // Total facturado (Natalia 2026-12-17: "déjale el total facturado" al lado del ranking).
+    const _tot = Number(data.total || 0);
+    const _nfac = cli.reduce((s, c) => s + (c.n_facturas || 0), 0);
+    let html = wrapId !== 'factTopClientes' ? '' : `
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;
+                  background:linear-gradient(90deg,#1B2A4A,#24365e);color:#fff;border-radius:12px;
+                  padding:14px 18px;margin-bottom:16px;">
+        <div>
+          <div style="font-size:11px;letter-spacing:.6px;text-transform:uppercase;opacity:.8;">Total facturado (Vulcano)</div>
+          <div style="font-size:26px;font-weight:800;color:#ff9a3c;">$ ${_tot.toLocaleString('es-CO')}</div>
+        </div>
+        <div style="text-align:right;font-size:13px;opacity:.9;">
+          ${cli.length} clientes · ${_nfac} facturas
+        </div>
+      </div>`;
+    html += '<div style="display:flex;flex-direction:column;gap:14px;">';
     cli.forEach((c, i) => {
       const pct = max ? Math.max(3, Math.round(c.valor * 100 / max)) : 0;
       const bar = i < 3 ? barColors[i] : 'linear-gradient(90deg,#1B2A4A,#3b82f6)';
