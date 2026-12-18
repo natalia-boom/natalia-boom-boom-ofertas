@@ -8667,6 +8667,9 @@ def _panel_encolar(cur, oferta_id, accion="aceptada"):
             "comercial": row.get("realizada") or "",
             "unidad": row.get("unidad") or "",
         }
+        if accion == "facturada":
+            payload["factura"] = (row.get("no_factura") or "").strip()
+            payload["valor_facturado"] = int(row.get("valor_facturado") or 0)
         cur.execute("INSERT INTO panel_envios (oferta_num, accion, payload) VALUES (%s,%s,%s)",
                     (num_fmt, accion, json.dumps(payload, ensure_ascii=False, default=str)))
     except Exception as e:
@@ -8723,10 +8726,46 @@ def _panel_enviar_pendientes(limite=20):
     return enviados
 
 
+# Aviso "facturada" al Panel (Natalia 2026-12-18): apenas una oferta enviada al
+# Panel tiene factura (en la oferta o en Vulcano), se le avisa para que la quite
+# de su tablero. APAGADO hasta que Carlos confirme que el Panel entiende
+# accion="facturada" (si no, podría tomarlo como una oferta nueva). Al encenderlo
+# se ponen al día solas todas las ya facturadas (se revisa el estado, no el evento).
+PANEL_AVISA_FACTURADA = False
+
+
+def _panel_encolar_facturadas(limite=50):
+    if not PANEL_AVISA_FACTURADA:
+        return 0
+    n = 0
+    try:
+        with get_conn() as conn:
+            cur = conn.cursor()
+            cur.execute("""
+                SELECT o.id, o.num, o.valor_facturado, o.no_factura FROM ofertas o
+                WHERE EXISTS (SELECT 1 FROM panel_envios e WHERE e.oferta_num = LEFT(o.num,2) || '-' || SUBSTRING(o.num FROM 3)
+                                AND e.accion = 'aceptada' AND e.enviado IS NOT NULL)
+                  AND NOT EXISTS (SELECT 1 FROM panel_envios e WHERE e.oferta_num = LEFT(o.num,2) || '-' || SUBSTRING(o.num FROM 3)
+                                AND e.accion = 'facturada')
+                  AND (COALESCE(o.valor_facturado,0) > 0 OR COALESCE(TRIM(o.no_factura),'') <> ''
+                       OR EXISTS (SELECT 1 FROM vulcano_facturas v WHERE v.excluida = false
+                            AND REPLACE(COALESCE(v.oferta_ref,''),' ','')
+                                ~ ('(^|[^0-9])' || LEFT(o.num,2) || '-' || SUBSTRING(o.num FROM 3) || '([^0-9]|$)')))
+                ORDER BY o.id LIMIT %s""", (limite,))
+            filas = fetchall(cur) or []
+            for f in filas:
+                _panel_encolar(cur, f["id"], "facturada")
+                n += 1
+    except Exception as e:
+        print(f"[PANEL] No se pudieron encolar facturadas: {e}")
+    return n
+
+
 def _panel_loop():
     import time
     while True:
         try:
+            _panel_encolar_facturadas()
             _panel_enviar_pendientes()
         except Exception as e:
             print(f"[PANEL] {e}")
