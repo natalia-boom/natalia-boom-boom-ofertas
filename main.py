@@ -3565,6 +3565,10 @@ _FACT_CLIENTE_GRUPO_SQL = """
           OR UPPER(cliente) LIKE '%TRANSFERPORT%'
           OR UPPER(cliente) LIKE '%PUERTO NUEVO%'
         THEN 'COLOMBIAN NATURAL RESOURCES'
+        -- Grupo ISA (Natalia 2026-12-18): INTERCOLOMBIA (900667590) + INTERCONEXIÓN
+        -- ELÉCTRICA (860016610) se suman como un solo cliente en el ranking.
+        WHEN regexp_replace(COALESCE(nit,''), '\\D', '', 'g') IN ('900667590', '860016610')
+        THEN 'INTERCOLOMBIA / INTERCONEXION ELECTRICA (ISA)'
         -- Mismo NIT con nombres distintos en Vulcano (KOMATSU COLOMBIA / KOMATSU
         -- COLOMBIA S.A.S., CERREJÓN / CERREJON LIMITED, REDGAMA / GAMALOG): se suman
         -- como UN cliente con el nombre de su factura MÁS RECIENTE (Natalia 2026-12-17).
