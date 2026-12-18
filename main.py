@@ -4509,6 +4509,15 @@ def tablero_tv_datos():
             WHERE UPPER(COALESCE(o.respuesta,'')) = 'ACEPTADA'
               AND COALESCE(o.anulada,false) = false AND COALESCE(o.es_prueba,false) = false
               AND COALESCE(o.seguimiento,'') NOT IN ('Facturada','Cancelado')
+              -- Apenas se factura (aunque sea parcial) sale de la pantalla (Natalia 2026-12-18):
+              -- factura anotada en la oferta, o factura de Vulcano que la referencia.
+              AND COALESCE(o.valor_facturado,0) = 0
+              AND COALESCE(TRIM(o.no_factura),'') = ''
+              AND NOT EXISTS (
+                  SELECT 1 FROM vulcano_facturas v
+                  WHERE v.excluida = false
+                    AND REPLACE(COALESCE(v.oferta_ref,''),' ','')
+                        ~ ('(^|[^0-9])' || LEFT(o.num,2) || '-' || SUBSTRING(o.num FROM 3) || '([^0-9]|$)'))
               -- Solo lo aceptado en el MES ACTUAL (Natalia 2026-12-14: "solo diciembre").
               AND o.aceptada_fecha >= date_trunc('month', (now() AT TIME ZONE 'America/Bogota'))
             ORDER BY COALESCE(o.aceptada_fecha, o.fecha::timestamptz) DESC NULLS LAST
