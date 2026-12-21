@@ -3530,10 +3530,10 @@ Servicios, recursos o actividades no descritos explícitamente en esta oferta</t
         </div>
       </div>
 
-      <!-- Bloque: carga extradimensionada — control de topes del permiso INVIAS 4162 (sin IA) -->
+      <!-- Bloque: carga extradimensionada — control de topes del permiso INVIAS 5052 (sin IA) -->
       <div id="cosiExtraWrap" style="display:none;background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:14px 16px;margin-bottom:12px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px;flex-wrap:wrap;">
-          <span style="font-size:11px;font-weight:800;color:#0369a1;text-transform:uppercase;letter-spacing:.4px;">Dimensiones de la carga <span style="font-weight:600;text-transform:none;color:#0284c7;">— topes permiso 4162</span></span>
+          <span style="font-size:11px;font-weight:800;color:#0369a1;text-transform:uppercase;letter-spacing:.4px;">Dimensiones de la carga <span style="font-weight:600;text-transform:none;color:#0284c7;">— topes permiso 5052</span></span>
           <button type="button" onclick="cosiTogglePacking()" style="background:#fff;border:1px solid #93c5fd;color:#1d4ed8;border-radius:6px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">Packing list</button>
         </div>
         <div id="cosiPackingWrap" style="display:none;margin-bottom:10px;background:#fff;border:1px dashed #93c5fd;border-radius:8px;padding:10px 12px;">
@@ -10924,13 +10924,13 @@ function cosiTipoCargaCambio() {
   if (esExtra) cosiValidarExtra();
 }
 
-// ── Carga extradimensionada: valida topes del permiso 4162 y placas autorizadas (SIN IA) ──
-// Topes Art. 3 Par. 1 de la Res. INVIAS 4162/2025.
-const OSI_TOPES_4162 = { ancho: 4.80, alto: 4.80, largo: 38.00, voladizo: 3.00 };
+// ── Carga extradimensionada: valida topes del permiso 5052 y placas autorizadas (SIN IA) ──
+// Topes Art. 3 Par. 1 de la Res. INVIAS 5052 del 20-oct-2026 (vigente hasta 11-oct-2027; antes 4162).
+const OSI_TOPES_PERMISO = { ancho: 4.80, alto: 4.80, largo: 38.00, voladizo: 3.00 };
 // Placas autorizadas en el permiso (Art. 3). Ojo: cambian con cada resolución anual.
-const OSI_PLACAS_4162 = new Set([
-  'EXV241','EXV242','EXV244','KUM425','KUM426','LGL726','LGL727','SSA096','SSA097','SZA432',
-  'SZK178','SZK179','SZK180','TLU853','TLV285','TVA233','UYU921','LJO331','LJO332',
+const OSI_PLACAS_PERMISO = new Set([
+  'EXV241','EXV242','EXV244','KUM425','KUM426','LGL726','LGL727','SSA097','SZA432',
+  'SZK178','SZK179','SZK180','TLU853','TLV285','TVA233','UYU921','LJO331','LJO332','NPR991',
   'R63499','R63501','R52084','R33151','R63096','R47562','R80344','R80460','R62743','R69106',
   'R69107','R68632','S59563','S59592','R63101','R80471','R79235','R82774','R82773','S79151',
   'S79172','S79170','S79171','S79184','S81840','S79185','S81838','S81839','T3948','T3949','S72911'
@@ -10953,10 +10953,10 @@ function cosiValidarExtra() {
   // 1) Topes de dimensiones
   const num = id => { const x = parseFloat((g(id) && g(id).value) || ''); return isNaN(x) ? null : x; };
   const chequeos = [
-    ['Ancho', num('cosiDimAncho'), OSI_TOPES_4162.ancho],
-    ['Alto', num('cosiDimAlto'), OSI_TOPES_4162.alto],
-    ['Largo', num('cosiDimLargo'), OSI_TOPES_4162.largo],
-    ['Voladizo trasero', num('cosiDimVoladizo'), OSI_TOPES_4162.voladizo],
+    ['Ancho', num('cosiDimAncho'), OSI_TOPES_PERMISO.ancho],
+    ['Alto', num('cosiDimAlto'), OSI_TOPES_PERMISO.alto],
+    ['Largo', num('cosiDimLargo'), OSI_TOPES_PERMISO.largo],
+    ['Voladizo trasero', num('cosiDimVoladizo'), OSI_TOPES_PERMISO.voladizo],
   ];
   const excede = chequeos.filter(c => c[1] !== null && c[1] > c[2])
     .map(c => `${c[0]} ${c[1]} m supera el tope de ${c[2].toFixed(2)} m`);
@@ -10965,11 +10965,11 @@ function cosiValidarExtra() {
     if (excede.length) {
       dimAviso.style.display = 'block';
       dimAviso.style.background = '#fef2f2'; dimAviso.style.border = '1px solid #fecaca'; dimAviso.style.color = '#b91c1c';
-      dimAviso.innerHTML = '<b>Supera el permiso 4162 (requiere permiso especial):</b><br>' + excede.join('<br>');
+      dimAviso.innerHTML = '<b>Supera el permiso 5052 (requiere permiso especial):</b><br>' + excede.join('<br>');
     } else if (chequeos.some(c => c[1] !== null)) {
       dimAviso.style.display = 'block';
       dimAviso.style.background = '#f0fdf4'; dimAviso.style.border = '1px solid #bbf7d0'; dimAviso.style.color = '#15803d';
-      dimAviso.innerHTML = 'Dentro de los topes del permiso 4162.';
+      dimAviso.innerHTML = 'Dentro de los topes del permiso 5052.';
     } else {
       dimAviso.style.display = 'none';
     }
@@ -10978,13 +10978,13 @@ function cosiValidarExtra() {
   // 2) Placas asignadas fuera del permiso (útil para subcontratados)
   const placas = [];
   _cosiEquipos.forEach(x => { if (x.tracto_placa) placas.push(x.tracto_placa); if (x.trailer_placa) placas.push(x.trailer_placa); });
-  const fuera = [...new Set(placas.map(_osiNorm))].filter(p => p && !OSI_PLACAS_4162.has(p));
+  const fuera = [...new Set(placas.map(_osiNorm))].filter(p => p && !OSI_PLACAS_PERMISO.has(p));
   const placaAviso = g('cosiPlacaAviso');
   if (placaAviso) {
     if (fuera.length) {
       placaAviso.style.display = 'block';
       placaAviso.style.background = '#fffbeb'; placaAviso.style.border = '1px solid #fde68a'; placaAviso.style.color = '#92400e';
-      placaAviso.innerHTML = '<b>Placa(s) NO listada(s) en el permiso 4162:</b> ' + fuera.join(', ') +
+      placaAviso.innerHTML = '<b>Placa(s) NO listada(s) en el permiso 5052:</b> ' + fuera.join(', ') +
         '.<br>Si es subcontratado, debe ir con manifiesto de carga a nombre de BOOM.';
     } else {
       placaAviso.style.display = 'none';
