@@ -436,6 +436,11 @@ tbody td { padding: 11px 14px; vertical-align: middle; }
 .fm-svg.celebra .pB { transform:rotate(18deg); }  .fm-svg.celebra .rB { transform:rotate(60deg); }
 .fm-svg.agacha .bA,.fm-svg.agacha .bB { transform:rotate(30deg); } .fm-svg.agacha .cA,.fm-svg.agacha .cB { transform:rotate(-60deg); }
 .fm-svg.agacha .pA { transform:rotate(-30deg); } .fm-svg.agacha .rA { transform:rotate(55deg); }
+.fm-svg.bebe .bA { transform:rotate(-140deg); } .fm-svg.bebe .bB { transform:rotate(15deg); }
+.fm-svg.carta .bA { transform:rotate(-90deg); } .fm-svg.carta .bB { transform:rotate(-70deg); }
+.fm-svg.acost .bA { transform:rotate(-170deg); } .fm-svg.acost .bB { transform:rotate(-190deg); } .fm-svg.acost .pA { transform:rotate(-12deg); }
+.fm-prop { position:absolute; font-size:13px; line-height:1; opacity:0; transition:opacity .25s ease; pointer-events:none; }
+.fm-prop.on { opacity:1; }
 .fm-sombra { position:absolute; left:11px; bottom:-5px; width:20px; height:5px; border-radius:50%; background:rgba(0,0,0,.45); filter:blur(1px); }
 .fm-fx { position:absolute; font-size:11px; pointer-events:none; animation:fmFx .9s ease-out forwards; }
 /* Globo de diálogo del corredor */
@@ -4976,8 +4981,14 @@ function fmPintarPista(al, d) {
   const frases = falta <= 0
     ? ['¡Llegamos a la meta del año! 🏆', '¡Lo logramos, equipo! 🎉']
     : ['¡Voy en el ' + _fmPct(d.facturado_total / meta) + ' de la meta del año!',
-       '¡Uf! Me faltan ' + _fmMil(falta) + ' 💦',
-       (d.facturado_total || 0) < deberia ? '¡A apretar el paso, equipo! 💪' : '¡Vamos al día! 🎉'];
+       // Maratonista agotado + carta al Niño Dios (Natalia 2026-12-21: "algo chistoso").
+       '¡Ya casi! Solo faltan ' + _fmMil(falta) + '… ¿alguien tiene un Gatorade? 🥤',
+       'No estoy cansado, estoy… recargando 😮‍💨',
+       'Esa bandera 🏁 se está alejando, ¿cierto?']
+      .concat(new Date().getMonth() === 11 ? [
+       'Querido Niño Dios: este año solo quiero ' + _fmMil(falta) + ' 🎁',
+       'Me porté bien, facturé todo el año 😇',
+       'Si no llega la meta, acepto un tamal 🫔'] : ['¡A apretar el paso, equipo! 💪']);
   const globo = document.createElement('span');
   globo.className = 'fm-globo ' + (pct > 55 ? 'fm-globo-izq' : 'fm-globo-der');
   globo.textContent = frases[0];
@@ -4993,10 +5004,17 @@ function fmPintarPista(al, d) {
   // salto de tijera (abre/cierra brazos en cada salto), trota, salto de celebración, estiramiento.
   if (fmAerobicoTimer) cancelAnimationFrame(fmAerobicoTimer);
   if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const FASES = [['trota', 2800], ['celebra', 1600], ['trota', 2800], ['tijera', 2400], ['trota', 2800], ['celebra', 1600], ['trota', 2000], ['estira', 1800]];
+  const FASES = [['trota', 2600], ['agua', 2400], ['trota', 2600], ['carta', 2800], ['trota', 2600], ['celebra', 1600], ['trota', 2200], ['descansa', 3000], ['estira', 1600]];
   let fase = 0, iniFase = performance.now(), ultPaso = -1, pose = '';
   const cont = pista.querySelector('.fm-atleta'), el = pista.querySelector('.fm-atleta-in'), sombra = pista.querySelector('.fm-sombra');
   const svgAt = el.querySelector('svg');
+  // Objeto en la mano (vaso de agua / carta al Niño Dios): se mueve con el muñeco.
+  const prop = document.createElement('span'); prop.className = 'fm-prop'; el.appendChild(prop);
+  const ponProp = (txt, x, y) => {
+    if (!txt) { prop.classList.remove('on'); return; }
+    if (prop.textContent !== txt) prop.textContent = txt;
+    prop.style.left = x + 'px'; prop.style.top = y + 'px'; prop.classList.add('on');
+  };
   const ponPose = e => { if (pose !== e) { pose = e; svgAt.setAttribute('class', 'fm-svg ' + e); } };
   const fx = (txt, x, y, dx, dy) => {
     const f = document.createElement('span'); f.className = 'fm-fx'; f.textContent = txt;
@@ -5009,7 +5027,26 @@ function fmPintarPista(al, d) {
     if (t > FASES[fase][1]) { fase = (fase + 1) % FASES.length; iniFase = now; t = 0; ultPaso = -1; }
     const tipo = FASES[fase][0];
     let y = 0, rot = 0, sx = 1, sy = 1, x = 0;
-    if (tipo === 'trota') {
+    if (tipo !== 'agua' && tipo !== 'carta') ponProp('');
+    if (tipo === 'agua') {                            // se detiene a tomar agua, echando la cabeza atrás
+      ponPose('bebe'); ponProp('🥤', 27, -1);
+      const ph = t / 500 * Math.PI;
+      rot = -6 - Math.abs(Math.sin(ph)) * 6; y = -Math.abs(Math.sin(ph)) * 1.5;
+      const trago = Math.floor(t / 600);
+      if (trago !== ultPaso) { ultPaso = trago; fx('💧', 30, 2, 6, 10); }
+    } else if (tipo === 'carta') {                    // le muestra la carta al Niño Dios
+      ponPose('carta'); ponProp('📜', 33, 10);
+      rot = Math.sin(t / 700 * Math.PI) * 4;
+      const n = Math.floor(t / 900);
+      if (n !== ultPaso) { ultPaso = n; fx(n % 2 ? '🎁' : '✨', 30, -6, 10, -12); }
+    } else if (tipo === 'descansa') {                 // se tira al piso a "recargar"
+      ponPose('acost');
+      const k = Math.min(1, t / 350), sal = Math.max(0, (t - (FASES[fase][1] - 350)) / 350);
+      rot = -88 * (k - sal); y = 4 * (k - sal);
+      sy = 1 + Math.sin(t / 450 * Math.PI) * 0.04 * (k - sal);   // respira agitado
+      const z = Math.floor(t / 700);
+      if (k >= 1 && sal <= 0 && z !== ultPaso) { ultPaso = z; fx('💤', 6, -14, 8, -14); }
+    } else if (tipo === 'trota') {
       ponPose('run');
       const ph = t / 280 * Math.PI;                 // una zancada cada 280 ms (igual que las piernas)
       const b = Math.abs(Math.sin(ph));
